@@ -2,6 +2,7 @@
 namespace ZoteroImport\Zotero;
 
 use Laminas\Http\Client\Exception\RuntimeException as NetworkException;
+use Laminas\Http\Exception\ExceptionInterface as HttpException;
 use Laminas\Http\Header\HeaderInterface;
 use Laminas\Http\Response;
 use Laminas\Uri\Exception\ExceptionInterface as UriException;
@@ -29,6 +30,11 @@ class Client
     const MAX_REDIRECTS = 3;
 
     /**
+     * The longest Retry-After, in seconds, to wait for before trying again.
+     */
+    const MAX_RETRY_AFTER = 120;
+
+    /**
      * @var \Closure Returns a new Laminas\Http\Client
      */
     protected $httpClientFactory;
@@ -44,7 +50,8 @@ class Client
     protected $timeout;
 
     /**
-     * @var int How many times to try a request that fails with a network error
+     * @var int How many times to try a request that fails with a network
+     *   error, or that Zotero asks to retry later. See sendOnce().
      */
     protected $attempts;
 
@@ -217,12 +224,20 @@ class Client
      *
      * Uses a new HTTP client for every attempt: a Laminas client keeps the
      * cookies a response sets and its last request, API key included.
-     * Retries only network failures, such as a refused connection, a timeout
-     * or an empty response, not errors in the HTTP client's settings.
+     * Tries again, up to the client's attempts:
+     *
+     * + after a network failure, such as a refused connection, a timeout or
+     *   an empty response, waiting a second longer each time;
+     * + after a 429 or 503 that asks to retry later with Retry-After, once
+     *   that wait is over. Zotero rate-limits clients this way.
+     *
+     * Any other HTTP error, such as a malformed response or an error in the
+     * HTTP client's settings, isn't retried.
      *
      * @param string $url
-     * @return Response
-     * @throws RequestException When every attempt fails with a network error
+     * @return Response The last response, possibly a 429 or 503
+     * @throws RequestException When every attempt fails with a network error,
+     *   or on any other HTTP error
      */
     protected function sendOnce($url)
     {
@@ -238,23 +253,68 @@ class Client
             $options['timeout'] = $this->timeout;
         }
 
-        $attempt = 1;
-        while (true) {
+        for ($attempt = 1; ; $attempt++) {
             $httpClient = ($this->httpClientFactory)();
             $httpClient->setOptions($options);
             $httpClient->setHeaders($headers);
             $httpClient->setUri($url);
             try {
-                return $httpClient->send();
+                $response = $httpClient->send();
             } catch (NetworkException $e) {
                 if ($attempt >= $this->attempts) {
                     throw new RequestException(sprintf(
                         'Requested %s, got no response: %s', $url, $e->getMessage()
                     ), 0, $e);
                 }
-                $attempt++;
+                // A brief network glitch may have passed by then.
+                $this->wait($attempt);
+                continue;
+            } catch (HttpException $e) {
+                throw new RequestException(sprintf(
+                    'Requested %s, failed: %s', $url, $e->getMessage()
+                ), 0, $e);
             }
+            $retryAfter = $this->getRetryAfter($response);
+            if (null === $retryAfter || $attempt >= $this->attempts) {
+                return $response;
+            }
+            $this->wait($retryAfter);
         }
+    }
+
+    /**
+     * Get how long Zotero asks the client to wait before trying again.
+     *
+     * @param Response $response
+     * @return int|null Seconds, or null if the response isn't a 429 or 503
+     *   with a Retry-After of at most MAX_RETRY_AFTER seconds
+     */
+    protected function getRetryAfter(Response $response)
+    {
+        if (!in_array($response->getStatusCode(), [429, 503], true)) {
+            return null;
+        }
+        $retryAfterHeader = $response->getHeaders()->get('Retry-After');
+        if (!$retryAfterHeader instanceof HeaderInterface) {
+            return null;
+        }
+        // Zotero sends seconds. A date, or a wait longer than the limit,
+        // isn't worth holding the import for.
+        $retryAfter = trim($retryAfterHeader->getFieldValue());
+        if (!ctype_digit($retryAfter) || self::MAX_RETRY_AFTER < (int) $retryAfter) {
+            return null;
+        }
+        return (int) $retryAfter;
+    }
+
+    /**
+     * Wait before trying a request again.
+     *
+     * @param int $seconds
+     */
+    protected function wait($seconds)
+    {
+        sleep($seconds);
     }
 
     /**

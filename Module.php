@@ -37,19 +37,6 @@ class Module extends AbstractModule
 
     public function attachListeners(SharedEventManagerInterface $sharedEventManager)
     {
-        // Hide the Zotero file ingester from the admin media menu. Only the
-        // import job uses it. Omeka still finds it by name when ingesting.
-        $sharedEventManager->attach(
-            \Omeka\Media\Ingester\Manager::class,
-            'service.registered_names',
-            function (Event $event) {
-                $names = $event->getParam('registered_names');
-                $event->setParam(
-                    'registered_names',
-                    array_values(array_diff($names, ['zotero_import_file']))
-                );
-            }
-        );
         $sharedEventManager->attach(
             \Omeka\Api\Adapter\ItemAdapter::class,
             'api.search.query',

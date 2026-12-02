@@ -2,15 +2,22 @@
 namespace ZoteroImport\Job;
 
 use DateTime;
+use Omeka\Api\Exception\ValidationException;
 use Omeka\Job\AbstractJob;
 use Omeka\Job\Exception;
 use Laminas\Http\Response;
 use ZoteroImport\Zotero\Client;
 use ZoteroImport\Zotero\ClientFactory;
+use ZoteroImport\Zotero\Exception\RequestException;
 use ZoteroImport\Zotero\Library;
 
 class Import extends AbstractJob
 {
+    /**
+     * How many files to add before flushing and detaching entities.
+     */
+    const FILES_PER_FLUSH = 20;
+
     /**
      * Zotero API client
      *
@@ -24,6 +31,13 @@ class Import extends AbstractJob
      * @var Library
      */
     protected $library;
+
+    /**
+     * The entity manager's identity map before any items were created
+     *
+     * @var array
+     */
+    protected $originalIdentityMap;
 
     /**
      * Vocabularies to cache.
@@ -153,7 +167,7 @@ class Import extends AbstractJob
             if ($this->shouldStop()) {
                 return;
             }
-            // Zotero includes the links.enclosure that mapAttachment() needs to
+            // Zotero includes the links.enclosure that mapFile() needs to
             // import a file only when the request carries the API key, which
             // the client sends.
             $response = $this->client->getItems($this->library, [
@@ -184,9 +198,11 @@ class Import extends AbstractJob
             }
         }
 
-        // Map Zotero items to Omeka items. Pass by reference so PHP doesn't
-        // create a copy of the array, saving memory.
+        // Map Zotero items to Omeka items, and collect the files to add to each
+        // item once it exists. Pass by reference so PHP doesn't create a copy
+        // of the array, saving memory.
         $oItems = [];
+        $zFiles = [];
         foreach ($zParentItems as $zParentItemKey => &$zParentItem) {
             $oItem = [];
             $oItem['o:item_set'] = [['o:id' => $itemSet->id()]];
@@ -194,37 +210,198 @@ class Import extends AbstractJob
             $oItem = $this->mapNameValues($zParentItem, $oItem);
             $oItem = $this->mapSubjectValues($zParentItem, $oItem);
             $oItem = $this->mapValues($zParentItem, $oItem);
-            $oItem = $this->mapAttachment($zParentItem, $oItem);
-            if (isset($zChildItems[$zParentItemKey])) {
-                foreach ($zChildItems[$zParentItemKey] as $zChildItem) {
-                    $oItem = $this->mapAttachment($zChildItem, $oItem);
+            $oItems[$zParentItemKey] = $oItem;
+
+            // A parent item can itself be an attachment with a file.
+            foreach (array_merge([$zParentItem], $zChildItems[$zParentItemKey] ?? []) as $zItem) {
+                $zFile = $this->mapFile($zItem);
+                if ($zFile) {
+                    $zFiles[$zParentItemKey][] = $zFile;
                 }
             }
-            $oItems[$zParentItemKey] = $oItem;
             // Unset unneeded data to save memory.
-            unset($zParentItems[$zParentItemKey]);
+            unset($zParentItems[$zParentItemKey], $zChildItems[$zParentItemKey]);
         }
 
-        // Batch create Omeka items.
-        $importId = $this->getArg('import');
+        // Create the items first, then add their files, so a file that can't
+        // be imported costs only that file and not its item.
+        $this->originalIdentityMap = $this->getServiceLocator()->get('Omeka\EntityManager')
+            ->getUnitOfWork()->getIdentityMap();
+        $itemCount = 0;
+        $fileCounts = ['imported' => 0, 'skipped' => 0];
         foreach (array_chunk($oItems, 50, true) as $oItemsChunk) {
+            // Check only between batches, so a stopped import ends with every
+            // item it created complete, and "Added after" can resume it.
             if ($this->shouldStop()) {
-                return;
+                break;
             }
-            $response = $api->batchCreate('items', $oItemsChunk, [], ['continueOnError' => true]);
+            $itemIds = $this->createItems($oItemsChunk);
+            $itemCount += count($itemIds);
+            $this->addFiles($itemIds, $zFiles, $fileCounts);
+        }
 
-            // Batch create Zotero import items.
-            $importItems = [];
-            foreach ($response->getContent() as $zKey => $item) {
-                $importItems[] = [
-                    'o:item' => ['o:id' => $item->id()],
-                    'o-module-zotero_import:import' => ['o:id' => $importId],
-                    'o-module-zotero_import:zotero_key' => $zKey,
-                ];
+        $message = sprintf(
+            'Imported %1$s of %2$s Zotero items.',
+            $itemCount, count($oItems)
+        );
+        if ($this->importsFiles()) {
+            $message .= sprintf(' Files imported: %s.', $fileCounts['imported']);
+        }
+        if ($fileCounts['skipped']) {
+            $message .= sprintf(
+                ' Files not imported: %s (see the errors above).',
+                $fileCounts['skipped']
+            );
+        }
+        $this->getServiceLocator()->get('Omeka\Logger')->notice($message);
+    }
+
+    /**
+     * Create Omeka items and record them as part of this import.
+     *
+     * Records them before their files are added, so Undo finds them even if
+     * the job fails in between.
+     *
+     * @param array $oItems Omeka item data, keyed by Zotero item key
+     * @return array The IDs of the items created, keyed by Zotero item key
+     */
+    protected function createItems(array $oItems)
+    {
+        $api = $this->getServiceLocator()->get('Omeka\ApiManager');
+        $response = $api->batchCreate('items', $oItems, [], ['continueOnError' => true]);
+
+        $itemIds = [];
+        $importItems = [];
+        foreach ($response->getContent() as $zKey => $item) {
+            $itemIds[$zKey] = $item->id();
+            $importItems[] = [
+                'o:item' => ['o:id' => $item->id()],
+                'o-module-zotero_import:import' => ['o:id' => $this->getArg('import')],
+                'o-module-zotero_import:zotero_key' => $zKey,
+            ];
+        }
+        // The ZoteroImportItem entity cascade detaches items, which saves
+        // memory during batch create.
+        $api->batchCreate('zotero_import_items', $importItems, [], ['continueOnError' => true]);
+        return $itemIds;
+    }
+
+    /**
+     * Add files to newly created items.
+     *
+     * Flushes and detaches entities every FILES_PER_FLUSH files, to save
+     * memory. See flushClear().
+     *
+     * @param array $itemIds Omeka item IDs, keyed by Zotero item key
+     * @param array $zFiles The files of every item, keyed by Zotero item key
+     * @param array $fileCounts Counts of files imported and skipped, updated
+     */
+    protected function addFiles(array $itemIds, array $zFiles, array &$fileCounts)
+    {
+        $filesSinceFlush = 0;
+        foreach ($itemIds as $zKey => $itemId) {
+            foreach ($zFiles[$zKey] ?? [] as $index => $zFile) {
+                if ($this->addFile($itemId, $zFile, $index + 1)) {
+                    $fileCounts['imported']++;
+                } else {
+                    $fileCounts['skipped']++;
+                }
+                $filesSinceFlush++;
+                if (self::FILES_PER_FLUSH === $filesSinceFlush) {
+                    $this->flushClear();
+                    $filesSinceFlush = 0;
+                }
             }
-            // The ZoteroImportItem entity cascade detaches items, which saves
-            // memory during batch create.
-            $api->batchCreate('zotero_import_items', $importItems, [], ['continueOnError' => true]);
+        }
+        $this->flushClear();
+    }
+
+    /**
+     * Add a Zotero attachment's file to an Omeka item.
+     *
+     * Asks Zotero where the file is stored just before Omeka's URL ingester
+     * downloads it, because the storage URL expires after 60 seconds. Logs a
+     * file that can't be imported, unless the error leaves the entity manager
+     * closed, which would make every later file fail too.
+     *
+     * @param int $itemId
+     * @param array $zFile The attachment's key and title, from mapFile()
+     * @param int $position The file's position among the item's files
+     * @return bool Whether the file was imported
+     */
+    protected function addFile($itemId, array $zFile, $position)
+    {
+        $property = $this->properties['dcterms']['title'];
+        try {
+            $fileUrl = Client::itemFileUrl($this->library, $zFile['key']);
+            $storageUrl = $this->client->getFileStorageUrl($this->library, $zFile['key']);
+            $this->getServiceLocator()->get('Omeka\ApiManager')->create('media', [
+                'o:ingester' => 'url',
+                'o:item' => ['o:id' => $itemId],
+                'ingest_url' => $storageUrl,
+                // Keep the Zotero URL, not the storage URL, which expires.
+                'o:source' => $fileUrl,
+                // Omeka numbers the files created with an item, but not files
+                // added later, and it orders an item's files by position.
+                'position' => $position,
+                $property->term() => [
+                    [
+                        '@value' => $zFile['title'],
+                        'property_id' => $property->id(),
+                        'type' => 'literal',
+                    ],
+                ],
+            ], [], ['responseContent' => 'reference']);
+        } catch (\Exception $e) {
+            if (!$this->getServiceLocator()->get('Omeka\EntityManager')->isOpen()) {
+                throw $e;
+            }
+            $this->getServiceLocator()->get('Omeka\Logger')->err(sprintf(
+                'Cannot import the file of Zotero attachment %s: %s',
+                $zFile['key'], $this->getErrorDetails($e)
+            ));
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Describe why a file couldn't be imported.
+     *
+     * @param \Exception $e
+     * @return string
+     */
+    protected function getErrorDetails(\Exception $e)
+    {
+        if ($e instanceof ValidationException) {
+            return json_encode($e->getErrorStore()->getErrors(), JSON_UNESCAPED_SLASHES);
+        }
+        if ($e instanceof RequestException) {
+            return $e->getMessage();
+        }
+        return sprintf('%s: %s', get_class($e), $e->getMessage());
+    }
+
+    /**
+     * Flush the entity manager, then detach the entities loaded or created
+     * since the items started being created, to save memory.
+     *
+     * As Osii's flushClear() does, this detaches them rather than clearing the
+     * entity manager, which can cause Doctrine's "A new entity was found"
+     * errors. Core's AbstractEntityAdapter::detachAllNewEntities() does the
+     * same, but is public only from Omeka 4.2.
+     */
+    protected function flushClear()
+    {
+        $entityManager = $this->getServiceLocator()->get('Omeka\EntityManager');
+        $entityManager->flush();
+        $identityMap = $entityManager->getUnitOfWork()->getIdentityMap();
+        foreach ($identityMap as $entityClass => $entities) {
+            foreach ($entities as $idHash => $entity) {
+                if (!isset($this->originalIdentityMap[$entityClass][$idHash])) {
+                    $entityManager->detach($entity);
+                }
+            }
         }
     }
 
@@ -433,7 +610,19 @@ class Import extends AbstractJob
     }
 
     /**
-     * Map an attachment.
+     * Check whether the import was asked to import files.
+     *
+     * The import form asks for files only with an API key.
+     *
+     * @return bool
+     */
+    protected function importsFiles()
+    {
+        return (bool) $this->getArg('importFiles');
+    }
+
+    /**
+     * Get an attachment's file to import, if it has one.
      *
      * There are four kinds of Zotero attachments: imported_url, imported_file,
      * linked_url, and linked_file. Only imported_url and imported_file have
@@ -442,35 +631,20 @@ class Import extends AbstractJob
      * linked_file, there is nothing to save.
      *
      * @param array $zoteroItem The Zotero item data
-     * @param array $omekaItem The Omeka item data
-     * @return string
+     * @return array|null The attachment's key and title, or null if there's
+     *   no file to import
      */
-    public function mapAttachment($zoteroItem, $omekaItem)
+    public function mapFile($zoteroItem)
     {
         if ('attachment' === $zoteroItem['data']['itemType']
             && isset($zoteroItem['links']['enclosure'])
-            && $this->getArg('importFiles')
-            && $this->getArg('apiKey')
+            && $this->importsFiles()
         ) {
-            $property = $this->properties['dcterms']['title'];
-            $omekaItem['o:media'][] = [
-                // Zotero rejects file requests that pass the API key as a
-                // query parameter, so this ingester sends it in a header.
-                'o:ingester' => 'zotero_import_file',
-                'o:source' => Client::itemFileUrl($this->library, $zoteroItem['key']),
-                'zotero_library_type' => $this->getArg('type'),
-                'zotero_library_id' => $this->getArg('id'),
-                'zotero_item_key' => $zoteroItem['key'],
-                'zotero_api_key' => $this->getArg('apiKey'),
-                $property->term() => [
-                    [
-                        '@value' => $zoteroItem['data']['title'],
-                        'property_id' => $property->id(),
-                        'type' => 'literal',
-                    ],
-                ],
+            return [
+                'key' => $zoteroItem['key'],
+                'title' => $zoteroItem['data']['title'],
             ];
         }
-        return $omekaItem;
+        return null;
     }
 }

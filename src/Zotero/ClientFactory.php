@@ -29,7 +29,8 @@ class ClientFactory
      *
      * + timeout: Seconds to wait for Zotero. Default: the site's setting.
      * + attempts: How many times to try a request that fails with a network
-     *   error. Default: 1.
+     *   error, or that Zotero asks to retry later with Retry-After. Default: 1,
+     *   which never waits.
      *
      * @param string|null $apiKey
      * @param array $options

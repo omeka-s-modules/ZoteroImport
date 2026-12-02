@@ -13,11 +13,6 @@ return [
             Zotero\ClientFactory::class => Service\Zotero\ClientFactoryFactory::class,
         ],
     ],
-    'media_ingesters' => [
-        'factories' => [
-            'zotero_import_file' => Service\Media\Ingester\ZoteroFileFactory::class,
-        ],
-    ],
     'entity_manager' => [
         'mapping_classes_paths' => [
             dirname(__DIR__) . '/src/Entity',
