@@ -84,14 +84,15 @@ class Url
     }
 
     /**
-     * The user id and privileges of the given API key.
+     * The user id and privileges of the API key sent with the request.
      *
-     * @param string $key
+     * Send the key in a header, not in the URL.
+     *
      * @return string
      */
-    public static function key($key)
+    public static function currentKey()
     {
-        return sprintf('%s/keys/%s?v=3', self::BASE, $key);
+        return sprintf('%s/keys/current', self::BASE);
     }
 
     /**

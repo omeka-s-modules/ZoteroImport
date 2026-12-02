@@ -112,7 +112,6 @@ class Import extends AbstractJob
         $this->setImportUrl();
 
         $apiVersion = $this->getArg('version', 0);
-        $apiKey = $this->getArg('apiKey');
         $collectionKey = $this->getArg('collectionKey');
 
         $params = [
@@ -144,12 +143,11 @@ class Import extends AbstractJob
             if ($this->shouldStop()) {
                 return;
             }
+            // Zotero includes the links.enclosure that mapAttachment() needs to
+            // import a file only when the request carries the API key, which
+            // getResponse() sends.
             $url = $this->url->items([
                 'itemKey' => implode(',', $zItemKeysChunk),
-                // Include the Zotero key so Zotero adds enclosure links to the
-                // response. An attachment can only be downloaded if an
-                // enclosure link is included.
-                'key' => $apiKey,
             ]);
             $zItems = json_decode($this->getResponse($url)->getBody(), true);
 
@@ -225,12 +223,7 @@ class Import extends AbstractJob
      */
     public function setImportClient()
     {
-        $headers = ['Zotero-API-Version' => '3'];
-        if ($apiKey = $this->getArg('apiKey')) {
-            $headers['Authorization'] = sprintf('Bearer %s', $apiKey);
-        }
         $this->client = $this->getServiceLocator()->get('Omeka\HttpClient')
-            ->setHeaders($headers)
             // Decrease the chance of timeout by increasing to 20 seconds,
             // which splits the time between Omeka's default (10) and Zotero's
             // upper limit (30).
@@ -253,7 +246,17 @@ class Import extends AbstractJob
      */
     public function getResponse($url)
     {
-        $response = $this->client->setUri($url)->send();
+        // Set the headers on every request. The client discards them when it
+        // follows a redirect, which would leave later requests without the
+        // API key.
+        $headers = ['Zotero-API-Version' => '3'];
+        if ($apiKey = $this->getArg('apiKey')) {
+            $headers['Authorization'] = sprintf('Bearer %s', $apiKey);
+        }
+        $response = $this->client->resetParameters()
+            ->setHeaders($headers)
+            ->setUri($url)
+            ->send();
         if (!$response->isSuccess()) {
             throw new Exception\RuntimeException(sprintf(
                 'Requested "%s" got "%s".', $url, $response->renderStatusLine()
@@ -471,13 +474,14 @@ class Import extends AbstractJob
             && $this->getArg('apiKey')
         ) {
             $property = $this->properties['dcterms']['title'];
+            $fileUrl = $this->url->itemFile($zoteroItem['key']);
             $omekaItem['o:media'][] = [
-                'o:ingester' => 'url',
-                'o:source' => $this->url->itemFile($zoteroItem['key']),
-                'ingest_url' => $this->url->itemFile(
-                    $zoteroItem['key'],
-                    ['key' => $this->getArg('apiKey')]
-                ),
+                // Zotero rejects file requests that pass the API key as a
+                // query parameter, so this ingester sends it in a header.
+                'o:ingester' => 'zotero_import_file',
+                'o:source' => $fileUrl,
+                'ingest_url' => $fileUrl,
+                'zotero_api_key' => $this->getArg('apiKey'),
                 $property->term() => [
                     [
                         '@value' => $zoteroItem['data']['title'],

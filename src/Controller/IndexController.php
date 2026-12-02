@@ -154,8 +154,13 @@ class IndexController extends AbstractActionController
      */
     protected function apiKeyIsValid(array $args)
     {
-        $url = Url::key($args['apiKey']);
-        $response = $this->client->resetParameters()->setUri($url)->send();
+        $response = $this->client->resetParameters()
+            ->setHeaders([
+                'Zotero-API-Version' => '3',
+                'Authorization' => sprintf('Bearer %s', $args['apiKey']),
+            ])
+            ->setUri(Url::currentKey())
+            ->send();
         if (!$response->isSuccess()) {
             return false;
         }
