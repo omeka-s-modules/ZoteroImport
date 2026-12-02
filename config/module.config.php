@@ -8,6 +8,11 @@ return [
             'zotero_import_items' => Api\Adapter\ZoteroImportItemAdapter::class,
         ],
     ],
+    'service_manager' => [
+        'factories' => [
+            Zotero\ClientFactory::class => Service\Zotero\ClientFactoryFactory::class,
+        ],
+    ],
     'media_ingesters' => [
         'factories' => [
             'zotero_import_file' => Service\Media\Ingester\ZoteroFileFactory::class,

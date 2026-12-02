@@ -1,8 +1,6 @@
 <?php
 namespace ZoteroImport\Media\Ingester;
 
-use Laminas\ServiceManager\ServiceLocatorInterface;
-use Laminas\Uri\Http as HttpUri;
 use Laminas\View\Renderer\PhpRenderer;
 use Omeka\Api\Request;
 use Omeka\Entity\Media;
@@ -10,15 +8,18 @@ use Omeka\File\Downloader;
 use Omeka\Media\Ingester\IngesterInterface;
 use Omeka\Stdlib\ErrorStore;
 use Omeka\Stdlib\Message;
-use ZoteroImport\Zotero\Url;
+use ZoteroImport\Zotero\Client;
+use ZoteroImport\Zotero\ClientFactory;
+use ZoteroImport\Zotero\Exception\RequestException;
+use ZoteroImport\Zotero\Library;
 
 /**
  * Ingest a file from the Zotero Web API.
  *
  * Zotero rejects API keys passed in the "key" query parameter of file
  * requests, and Omeka's URL ingester can't send headers. So this ingester asks
- * Zotero, with the key in a header, where the file is stored, then downloads
- * it from there with Omeka's Downloader.
+ * Zotero, through the module's Client, where the file is stored, then
+ * downloads it from there with Omeka's Downloader.
  *
  * It stores the file itself, named after the Zotero URL, instead of handing
  * the storage URL to Omeka's URL ingester. Omeka takes a file's extension from
@@ -29,9 +30,9 @@ use ZoteroImport\Zotero\Url;
 class ZoteroFile implements IngesterInterface
 {
     /**
-     * @var ServiceLocatorInterface
+     * @var ClientFactory
      */
-    protected $services;
+    protected $clientFactory;
 
     /**
      * @var Downloader
@@ -39,12 +40,12 @@ class ZoteroFile implements IngesterInterface
     protected $downloader;
 
     /**
-     * @param ServiceLocatorInterface $services
+     * @param ClientFactory $clientFactory
      * @param Downloader $downloader
      */
-    public function __construct(ServiceLocatorInterface $services, Downloader $downloader)
+    public function __construct(ClientFactory $clientFactory, Downloader $downloader)
     {
-        $this->services = $services;
+        $this->clientFactory = $clientFactory;
         $this->downloader = $downloader;
     }
 
@@ -61,97 +62,54 @@ class ZoteroFile implements IngesterInterface
     /**
      * Ingest a file from the Zotero Web API.
      *
-     * Accepts the following non-prefixed keys:
+     * Accepts the following non-prefixed keys, all required:
      *
-     * + ingest_url: (required) The Zotero Web API URL of the file.
-     * + zotero_api_key: (required) A Zotero API key that can read the file.
-     *   It is not saved.
+     * + zotero_library_type: "user" or "group"
+     * + zotero_library_id: The library's numeric ID
+     * + zotero_item_key: The key of the attachment item that has the file
+     * + zotero_api_key: A Zotero API key that can read the file. It is not
+     *   saved.
      *
      * {@inheritDoc}
      */
     public function ingest(Media $media, Request $request, ErrorStore $errorStore)
     {
         $data = $request->getContent();
-        // Send the API key to the Zotero Web API only. The trailing slash rules
-        // out other hosts and ports, such as https://api.zotero.org.example.com.
-        if (!isset($data['ingest_url'], $data['zotero_api_key'])
-            || 0 !== strpos($data['ingest_url'], Url::BASE . '/')
+        if (!isset($data['zotero_library_type'], $data['zotero_library_id'],
+            $data['zotero_item_key'], $data['zotero_api_key'])
         ) {
-            $errorStore->addError('ingest_url', 'Invalid Zotero file URL or missing API key');
+            $errorStore->addError('error', 'Missing Zotero library, item key, or API key');
             return;
         }
-        $uri = new HttpUri($data['ingest_url']);
-
-        // Pass the key inside an array so a logged stack trace can't show it.
-        $storageUri = $this->getStorageUri($uri, [
-            'Zotero-API-Version' => '3',
-            'Authorization' => sprintf('Bearer %s', $data['zotero_api_key']),
-        ], $errorStore);
-        if (!$storageUri) {
+        try {
+            $library = new Library($data['zotero_library_type'], $data['zotero_library_id']);
+            $fileUrl = Client::itemFileUrl($library, $data['zotero_item_key']);
+        } catch (\InvalidArgumentException $e) {
+            $errorStore->addError('error', $e->getMessage());
             return;
         }
 
-        $tempFile = $this->downloader->download($storageUri, $errorStore);
+        $client = $this->clientFactory->build($data['zotero_api_key'], ['attempts' => 3]);
+        try {
+            $storageUrl = $client->getFileStorageUrl($library, $data['zotero_item_key']);
+        } catch (RequestException $e) {
+            $errorStore->addError('download', new Message(
+                'Error downloading a Zotero file: %s', // @translate
+                $e->getMessage()
+            ));
+            return;
+        }
+
+        $tempFile = $this->downloader->download($storageUrl, $errorStore);
         if (!$tempFile) {
             return;
         }
         // Name the file after the Zotero URL; see the class docblock.
-        $tempFile->setSourceName($uri->getPath());
+        $tempFile->setSourceName(parse_url($fileUrl, PHP_URL_PATH));
         if (!array_key_exists('o:source', $data)) {
-            $media->setSource($uri);
+            $media->setSource($fileUrl);
         }
         $tempFile->mediaIngestFile($media, $request, $errorStore);
-    }
-
-    /**
-     * Ask Zotero where a file is stored.
-     *
-     * Zotero answers a file request with a redirect to a full, temporary
-     * storage URL, usually on Amazon S3. This doesn't follow the redirect, so
-     * the API key goes to Zotero only.
-     *
-     * @param HttpUri $uri The Zotero file URI
-     * @param array $zoteroHeaders
-     * @param ErrorStore $errorStore
-     * @return HttpUri|false False on error
-     */
-    protected function getStorageUri(HttpUri $uri, array $zoteroHeaders, ErrorStore $errorStore)
-    {
-        // Not Omeka\HttpClientNoPrivate, which Omeka 4.0–4.2 lack. The URL is
-        // already limited to the Zotero Web API.
-        $client = $this->services->get('Omeka\HttpClient');
-        $client->setOptions(['maxredirects' => 0]);
-        $client->getRequest()->getHeaders()->addHeaders($zoteroHeaders);
-        $client->setUri($uri);
-
-        // Attempt three requests before giving up, like Omeka's Downloader.
-        $attempt = 0;
-        while (true) {
-            try {
-                $response = $client->send();
-                break;
-            } catch (\Exception $e) {
-                if (++$attempt === 3) {
-                    $errorStore->addError('download', new Message(
-                        'Error downloading %1$s: %2$s', // @translate
-                        (string) $uri, $e->getMessage()
-                    ));
-                    return false;
-                }
-            }
-        }
-
-        $locationHeader = $response->getHeaders()->get('Location');
-        if (!$response->isRedirect() || !$locationHeader) {
-            $errorStore->addError('download', new Message(
-                'Error downloading %1$s: expected a redirect, got %2$s %3$s', // @translate
-                (string) $uri, $response->getStatusCode(), $response->getReasonPhrase()
-            ));
-            return false;
-        }
-
-        $storageUrl = trim($locationHeader->getFieldValue());
-        return new HttpUri($storageUrl);
     }
 
     public function form(PhpRenderer $view, array $options = [])

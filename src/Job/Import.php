@@ -4,9 +4,10 @@ namespace ZoteroImport\Job;
 use DateTime;
 use Omeka\Job\AbstractJob;
 use Omeka\Job\Exception;
-use Laminas\Http\Client;
 use Laminas\Http\Response;
-use ZoteroImport\Zotero\Url;
+use ZoteroImport\Zotero\Client;
+use ZoteroImport\Zotero\ClientFactory;
+use ZoteroImport\Zotero\Library;
 
 class Import extends AbstractJob
 {
@@ -18,11 +19,11 @@ class Import extends AbstractJob
     protected $client;
 
     /**
-     * Zotero API URL
+     * The Zotero library to import
      *
-     * @var Url
+     * @var Library
      */
-    protected $url;
+    protected $library;
 
     /**
      * Vocabularies to cache.
@@ -108,8 +109,17 @@ class Import extends AbstractJob
         $this->itemFieldMap = $this->prepareMapping('item_field_map');
         $this->creatorTypeMap = $this->prepareMapping('creator_type_map');
 
-        $this->setImportClient();
-        $this->setImportUrl();
+        $this->library = new Library($this->getArg('type'), $this->getArg('id'));
+        $this->client = $this->getServiceLocator()->get(ClientFactory::class)->build(
+            $this->getArg('apiKey'),
+            [
+                // Decrease the chance of timeout by increasing to 20 seconds,
+                // which splits the time between Omeka's default (10) and
+                // Zotero's upper limit (30).
+                'timeout' => 20,
+                'attempts' => 3,
+            ]
+        );
 
         $apiVersion = $this->getArg('version', 0);
         $collectionKey = $this->getArg('collectionKey');
@@ -126,11 +136,11 @@ class Import extends AbstractJob
             'itemType' => '-note',
         ];
         if ($collectionKey) {
-            $url = $this->url->collectionItems($collectionKey, $params);
+            $response = $this->client->getCollectionItems($this->library, $collectionKey, $params);
         } else {
-            $url = $this->url->items($params);
+            $response = $this->client->getItems($this->library, $params);
         }
-        $zItemKeys = array_keys(json_decode($this->getResponse($url)->getBody(), true));
+        $zItemKeys = array_keys($this->getJson($response));
 
         if (empty($zItemKeys)) {
             return;
@@ -145,11 +155,11 @@ class Import extends AbstractJob
             }
             // Zotero includes the links.enclosure that mapAttachment() needs to
             // import a file only when the request carries the API key, which
-            // getResponse() sends.
-            $url = $this->url->items([
+            // the client sends.
+            $response = $this->client->getItems($this->library, [
                 'itemKey' => implode(',', $zItemKeysChunk),
             ]);
-            $zItems = json_decode($this->getResponse($url)->getBody(), true);
+            $zItems = $this->getJson($response);
 
             foreach ($zItems as $zItem) {
                 $dateAdded = new DateTime($zItem['data']['dateAdded']);
@@ -219,50 +229,19 @@ class Import extends AbstractJob
     }
 
     /**
-     * Set the HTTP client to use during this import.
-     */
-    public function setImportClient()
-    {
-        $this->client = $this->getServiceLocator()->get('Omeka\HttpClient')
-            // Decrease the chance of timeout by increasing to 20 seconds,
-            // which splits the time between Omeka's default (10) and Zotero's
-            // upper limit (30).
-            ->setOptions(['timeout' => 20]);
-    }
-
-    /**
-     * Set the Zotero URL object to use during this import.
-     */
-    public function setImportUrl()
-    {
-        $this->url = new Url($this->getArg('type'), $this->getArg('id'));
-    }
-
-    /**
-     * Get a response from the Zotero API.
+     * Get the decoded JSON body of a successful Zotero response.
      *
-     * @param string $url
-     * @return Response
+     * @param Response $response
+     * @return array
+     * @throws Exception\RuntimeException If the body isn't JSON
      */
-    public function getResponse($url)
+    public function getJson(Response $response)
     {
-        // Set the headers on every request. The client discards them when it
-        // follows a redirect, which would leave later requests without the
-        // API key.
-        $headers = ['Zotero-API-Version' => '3'];
-        if ($apiKey = $this->getArg('apiKey')) {
-            $headers['Authorization'] = sprintf('Bearer %s', $apiKey);
+        $json = json_decode($response->getBody(), true);
+        if (!is_array($json)) {
+            throw new Exception\RuntimeException('Expected JSON from Zotero, got something else.');
         }
-        $response = $this->client->resetParameters()
-            ->setHeaders($headers)
-            ->setUri($url)
-            ->send();
-        if (!$response->isSuccess()) {
-            throw new Exception\RuntimeException(sprintf(
-                'Requested "%s" got "%s".', $url, $response->renderStatusLine()
-            ));
-        }
-        return $response;
+        return $json;
     }
 
     /**
@@ -474,13 +453,14 @@ class Import extends AbstractJob
             && $this->getArg('apiKey')
         ) {
             $property = $this->properties['dcterms']['title'];
-            $fileUrl = $this->url->itemFile($zoteroItem['key']);
             $omekaItem['o:media'][] = [
                 // Zotero rejects file requests that pass the API key as a
                 // query parameter, so this ingester sends it in a header.
                 'o:ingester' => 'zotero_import_file',
-                'o:source' => $fileUrl,
-                'ingest_url' => $fileUrl,
+                'o:source' => Client::itemFileUrl($this->library, $zoteroItem['key']),
+                'zotero_library_type' => $this->getArg('type'),
+                'zotero_library_id' => $this->getArg('id'),
+                'zotero_item_key' => $zoteroItem['key'],
                 'zotero_api_key' => $this->getArg('apiKey'),
                 $property->term() => [
                     [
@@ -492,34 +472,5 @@ class Import extends AbstractJob
             ];
         }
         return $omekaItem;
-    }
-
-    /**
-     * Get a URL from the Link header.
-     *
-     * @param Response $response
-     * @param string $rel The relationship from the current document. Possible
-     * values are first, prev, next, last, alternate.
-     * @return string|null
-     */
-    public function getLink(Response $response, $rel)
-    {
-        $linkHeader = $response->getHeaders()->get('Link');
-        if (!$linkHeader) {
-            return null;
-        }
-        preg_match_all(
-            '/<([^>]+)>; rel="([^"]+)"/',
-            $linkHeader->getFieldValue(),
-            $matches
-        );
-        if (!$matches) {
-            return null;
-        }
-        $key = array_search($rel, $matches[2]);
-        if (false === $key) {
-            return null;
-        }
-        return $matches[1][$key];
     }
 }
