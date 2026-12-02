@@ -3,9 +3,9 @@
     <p><?php echo $this->translate('Are you sure you would like to undo this import? This will delete all imported items.'); ?></p>
     <?php echo $this->form($this->form); ?>
     <h4><?php echo $this->translate('Zotero Library'); ?></h4>
-    <div class="value"><?php echo $import->name(); ?></div>
-    <h4><?php echo $this->translate('Items Added Before'); ?></h4>
+    <div class="value"><?php echo $this->escapeHtml($import->name()); ?></div>
+    <h4><?php echo $this->translate('Date'); ?></h4>
     <div class="value"><?php echo $this->i18n()->dateFormat($import->job()->started(), 'medium', 'medium'); ?></div>
-    <h4><?php echo $this->translate('Job Status'); ?></h4>
-    <div class="value"><?php echo $this->translate($import->job()->statusLabel()); ?></div>
+    <h4><?php echo $this->translate('Status'); ?></h4>
+    <div class="value"><?php echo $this->translate($import->statusLabel()); ?></div>
 </div>

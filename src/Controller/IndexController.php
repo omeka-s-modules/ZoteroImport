@@ -4,6 +4,7 @@ namespace ZoteroImport\Controller;
 use DateTime;
 use DateTimeZone;
 use Omeka\Form\ConfirmForm;
+use Omeka\Mvc\Exception\NotFoundException;
 use Omeka\Stdlib\Message;
 use Laminas\Http\Response;
 use Laminas\Mvc\Controller\AbstractActionController;
@@ -103,6 +104,9 @@ class IndexController extends AbstractActionController
     {
         $import = $this->api()
             ->read('zotero_imports', $this->params('import-id'))->getContent();
+        if (!$import->canUndo()) {
+            throw new NotFoundException;
+        }
         $form = $this->getForm(ConfirmForm::class);
         $form->setAttribute('action', $import->url('undo'));
 
@@ -119,7 +123,7 @@ class IndexController extends AbstractActionController
         if ($this->getRequest()->isPost()) {
             $import = $this->api()
                 ->read('zotero_imports', $this->params('import-id'))->getContent();
-            if (in_array($import->job()->status(), ['completed', 'stopped', 'error'])) {
+            if ($import->canUndo()) {
                 $form = $this->getForm(ConfirmForm::class);
                 $form->setData($this->getRequest()->getPost());
                 if ($form->isValid()) {

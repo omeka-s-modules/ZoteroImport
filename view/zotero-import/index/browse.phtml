@@ -1,11 +1,16 @@
-<?php echo $this->pageTitle($this->translate('Past Zotero Imports'));
-$this->htmlElement('body')->appendAttribute('class', 'browse');
-$this->htmlElement('body')->appendAttribute('class', 'past-imports');
+<?php
+$translate = $this->plugin('translate');
+$escape = $this->plugin('escapeHtml');
+$this->htmlElement('body')->appendAttribute('class', 'browse past-imports');
 $this->headLink()->appendStylesheet($this->assetUrl('css/zoteroimport.css', 'ZoteroImport'));
 ?>
 
+<?php echo $this->pageTitle($translate('Past Imports'), 1, $translate('Zotero Import')); ?>
+
 <?php if (!$imports): ?>
-<p><?php echo $this->translate('There are no Zotero imports.'); ?></p>
+<div class="no-resources">
+    <p><?php echo $translate('There are no Zotero imports.'); ?></p>
+</div>
 <?php else: ?>
 <div class="browse-controls">
     <?php echo $this->pagination(); ?>
@@ -13,10 +18,12 @@ $this->headLink()->appendStylesheet($this->assetUrl('css/zoteroimport.css', 'Zot
 <table class="tablesaw" data-tablesaw-mode="stack">
     <thead>
     <tr>
-        <th><?php echo $this->translate('Zotero Library'); ?></th>
-        <th><?php echo $this->translate('Items Added Before'); ?></th>
-        <th><?php echo $this->translate('Job Status'); ?></th>
-        <th><?php echo $this->translate('Item Count'); ?></th>
+        <th><?php echo $translate('Zotero library'); ?></th>
+        <th><?php echo $translate('Date'); ?></th>
+        <th><?php echo $translate('Imported into'); ?></th>
+        <th><?php echo $translate('Result'); ?></th>
+        <th><?php echo $translate('Status'); ?></th>
+        <th><?php echo $translate('Owner'); ?></th>
     </tr>
     </thead>
     <tbody>
@@ -24,46 +31,82 @@ $this->headLink()->appendStylesheet($this->assetUrl('css/zoteroimport.css', 'Zot
     <?php
     $job = $import->job();
     $undoJob = $import->undoJob();
+    $status = $import->status();
+    $collectionKey = $import->collectionKey();
+    $itemSet = $import->itemSet();
+    $addedAfter = $import->addedAfter();
+    $owner = $job ? $job->owner() : null;
+    if ('undone' === $status && $undoJob->ended()) {
+        $statusText = sprintf(
+            $translate('Undone %s'),
+            $this->i18n()->dateFormat($undoJob->ended(), 'medium', 'short')
+        );
+    } else {
+        $statusText = $translate($import->statusLabel());
+    }
+    // Link to the job page, where a running job can be stopped and a failed
+    // undo's own log can be read.
+    $statusJob = $undoJob ?: $job;
     ?>
     <tr>
         <td>
-            <?php echo $this->hyperlink($import->name(), $import->libraryUrl()); ?>
+            <div class="lines">
+                <div><?php echo $this->hyperlink($import->name(), $import->libraryUrl()); ?></div>
+                <?php if ($collectionKey): ?>
+                <div><?php echo sprintf(
+                    $escape($translate('Collection %s')),
+                    $this->hyperlink($collectionKey, $import->collectionUrl())
+                ); ?></div>
+                <?php endif; ?>
+            </div>
             <ul class="actions">
-                <?php if (
-                    $job
-                    && in_array($job->status(), ['completed', 'stopped', 'error'])
-                    && (!$undoJob || in_array($undoJob->status(), ['stopped', 'error']))
-                ): ?>
+                <?php if ($import->canUndo()): ?>
                 <li><a href="#"
-                    data-sidebar-content-url="<?php echo $this->escapeHtml($import->url('undo-confirm')); ?>"
+                    data-sidebar-content-url="<?php echo $escape($import->url('undo-confirm')); ?>"
                     class="o-icon-delete sidebar-content"
-                    aria-label="<?php echo $this->translate('Undo import'); ?>"
-                    title="<?php echo $this->translate('Undo import'); ?>"></a></li>
+                    aria-label="<?php echo $escape($translate('Undo import')); ?>"
+                    title="<?php echo $escape($translate('Undo import')); ?>"></a></li>
                 <?php endif; ?>
             </ul>
         </td>
         <td>
-            <?php if ($job): ?>
-                <?php echo $this->i18n()->dateFormat($job->started(), 'medium', 'medium'); ?>
-            <?php else: ?>
-                <?php echo $this->translate('Unknown'); ?>
+            <div class="lines">
+                <div><?php echo $job ? $this->i18n()->dateFormat($job->started(), 'medium', 'short') : $translate('Unknown'); ?></div>
+                <?php if ($addedAfter): ?>
+                <?php // The import form takes this date as UTC, so show it as entered. ?>
+                <div><?php echo $escape(sprintf(
+                    $translate('Added after %s UTC'),
+                    $addedAfter->format('Y-m-d H:i')
+                )); ?></div>
+                <?php endif; ?>
+            </div>
+        </td>
+        <td><?php echo $itemSet ? $itemSet->link($itemSet->displayTitle()) : ''; ?></td>
+        <td>
+            <?php // An undone import's items are deleted; its status says so. ?>
+            <?php if ('undone' !== $status): ?>
+            <div class="lines">
+                <div><?php echo $this->hyperlink(
+                    sprintf($translate('Items: %s'), $import->importItemCount()),
+                    $this->url('admin/default', ['controller' => 'item', 'action' => 'browse'], ['query' => ['zotero_import_id' => $import->id()]])
+                ); ?></div>
+                <?php if ($import->importsFiles()): ?>
+                <div><?php echo $escape(sprintf($translate('Files: %s'), $import->importMediaCount())); ?></div>
+                <?php endif; ?>
+            </div>
             <?php endif; ?>
         </td>
         <td>
-            <?php if ($job): ?>
-                <?php echo $this->hyperlink(sprintf($this->translate('Import %s'), $this->translate($job->statusLabel())), $job->url()); ?>
-                <?php if ($undoJob): ?>
-                <br>
-                <?php echo $this->hyperlink(sprintf($this->translate('Undo Import %s'), $this->translate($undoJob->statusLabel())), $undoJob->url()); ?>
+            <div class="lines">
+                <div><?php echo $statusJob ? $statusJob->link($statusText) : $escape($statusText); ?></div>
+                <?php if ($job && $job->log()): ?>
+                <div><?php echo $job->link($translate('View log'), 'log', [
+                    'title' => $translate('Errors, skipped files, and a summary of what was imported'),
+                ]); ?></div>
                 <?php endif; ?>
-            <?php else: ?>
-                <?php echo $this->translate('Unknown'); ?>
-            <?php endif; ?>
+            </div>
         </td>
-        <td><?php echo $this->hyperlink(
-            $import->importItemCount(),
-            $this->url('admin/default', ['controller' => 'item', 'action' => 'browse'], ['query' => ['zotero_import_id' => $import->id()]])
-        ); ?></td>
+        <td><?php echo $owner ? $owner->link($owner->name()) : ''; ?></td>
     </tr>
 <?php endforeach; ?>
     </tbody>
@@ -74,8 +117,8 @@ $this->headLink()->appendStylesheet($this->assetUrl('css/zoteroimport.css', 'Zot
 <div class="sidebar">
     <a href="#"
         class="sidebar-close o-icon-close"
-        aria-label="<?php echo $this->translate('Close'); ?>"
-        title="<?php echo $this->translate('Close'); ?>"></a>
+        aria-label="<?php echo $escape($translate('Close')); ?>"
+        title="<?php echo $escape($translate('Close')); ?>"></a>
     <div class="sidebar-content"></div>
 </div>
 <?php endif; ?>
