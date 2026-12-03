@@ -73,9 +73,44 @@ class ZoteroImportRepresentation extends AbstractEntityRepresentation
         return $this->resource->getUrl();
     }
 
+    /**
+     * Get the type of the Zotero library imported.
+     *
+     * @return string|null "user" or "group"
+     */
+    public function libraryType()
+    {
+        return $this->jobArg('type');
+    }
+
+    /**
+     * Get the ID of the Zotero library imported.
+     *
+     * @return string|null
+     */
+    public function libraryId()
+    {
+        return $this->jobArg('id');
+    }
+
     public function importItemCount()
     {
         return $this->resource->getImportItems()->count();
+    }
+
+    /**
+     * Get the admin URL that lists the items this import created.
+     *
+     * @return string
+     */
+    public function itemsUrl()
+    {
+        $url = $this->getViewHelper('Url');
+        return $url(
+            'admin/default',
+            ['controller' => 'item', 'action' => 'browse'],
+            ['query' => ['zotero_import_id' => $this->id()]]
+        );
     }
 
     /**

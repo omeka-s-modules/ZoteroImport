@@ -1,9 +1,3 @@
-/* Past imports: keep the first column from taking half the table. */
-.browse.past-imports td:first-child,
-.browse.past-imports th:first-child {
-    width: auto;
-}
-
 /* Omeka lays out a table cell's content as a row, so a cell with several
    lines wraps them in one element to stack them. */
 .browse.past-imports .lines div + div {

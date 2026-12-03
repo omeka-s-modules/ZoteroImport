@@ -1,0 +1,107 @@
+<?php
+$translate = $this->plugin('translate');
+$escape = $this->plugin('escapeHtml');
+$dateFormat = function ($date) {
+    return $this->i18n()->dateFormat($date, 'medium', 'short');
+};
+$libraryTypes = [
+    'user' => $translate('User'),
+    'group' => $translate('Group'),
+];
+$job = $import->job();
+$undoJob = $import->undoJob();
+$itemSet = $import->itemSet();
+$libraryType = $import->libraryType();
+$collectionKey = $import->collectionKey();
+$addedAfter = $import->addedAfter();
+$owner = $job ? $job->owner() : null;
+?>
+<h3><?php echo $this->hyperlink($import->name(), $import->libraryUrl()); ?></h3>
+
+<?php // The import's settings, in the order of the import form. ?>
+<?php if ($itemSet): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Imported into'); ?></h4>
+    <div class="value"><?php echo $itemSet->link($itemSet->displayTitle()); ?></div>
+</div>
+<?php endif; ?>
+<?php if ($libraryType): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Library type'); ?></h4>
+    <div class="value"><?php echo $escape($libraryTypes[$libraryType] ?? $libraryType); ?></div>
+</div>
+<div class="meta-group">
+    <h4><?php echo $translate('Library ID'); ?></h4>
+    <div class="value"><?php echo $escape($import->libraryId()); ?></div>
+</div>
+<?php endif; ?>
+<?php if ($collectionKey): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Collection key'); ?></h4>
+    <div class="value"><?php echo $this->hyperlink($collectionKey, $import->collectionUrl()); ?></div>
+</div>
+<?php endif; ?>
+<?php if ($job): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Import files'); ?></h4>
+    <div class="value"><?php echo $import->importsFiles() ? $translate('Yes') : $translate('No'); ?></div>
+</div>
+<?php endif; ?>
+<?php if ($addedAfter): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Added after'); ?></h4>
+    <?php // The import form takes this date as UTC, so show it as entered. ?>
+    <div class="value"><?php echo $escape(sprintf($translate('%s UTC'), $addedAfter->format('Y-m-d H:i'))); ?></div>
+</div>
+<?php endif; ?>
+
+<div class="meta-group">
+    <h4><?php echo $translate('Status'); ?></h4>
+    <div class="value"><?php echo $escape($translate($import->statusLabel())); ?></div>
+</div>
+<?php // An undone import's items are deleted; its status says so. ?>
+<?php if ('undone' !== $import->status()): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Items'); ?></h4>
+    <div class="value"><?php echo $this->hyperlink($import->importItemCount(), $import->itemsUrl()); ?></div>
+</div>
+<?php if ($import->importsFiles()): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Files'); ?></h4>
+    <div class="value"><?php echo $escape($import->importMediaCount()); ?></div>
+</div>
+<?php endif; ?>
+<?php endif; ?>
+<?php if ($job): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Started'); ?></h4>
+    <div class="value"><?php echo $escape($dateFormat($job->started())); ?></div>
+</div>
+<?php if ($job->ended()): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Ended'); ?></h4>
+    <div class="value"><?php echo $escape($dateFormat($job->ended())); ?></div>
+</div>
+<?php endif; ?>
+<?php endif; ?>
+<?php if ($owner): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Owner'); ?></h4>
+    <div class="value"><?php echo $owner->link($owner->name()); ?></div>
+</div>
+<?php endif; ?>
+<?php if ($job): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Import job'); ?></h4>
+    <div class="value"><?php echo $job->link($job->id()); ?></div>
+    <?php if ($job->log()): ?>
+    <div class="value"><?php echo $job->link($translate('View log'), 'log'); ?></div>
+    <?php endif; ?>
+</div>
+<?php endif; ?>
+<?php if ($undoJob): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Undo job'); ?></h4>
+    <div class="value"><?php echo $undoJob->link($undoJob->id()); ?></div>
+</div>
+<?php endif; ?>

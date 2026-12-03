@@ -100,6 +100,18 @@ class IndexController extends AbstractActionController
         return $view;
     }
 
+    public function showDetailsAction()
+    {
+        $import = $this->api()
+            ->read('zotero_imports', $this->params('import-id'))->getContent();
+
+        $view = new ViewModel;
+        $view->setTerminal(true);
+        $view->setTemplate('zotero-import/index/show-details');
+        $view->setVariable('import', $import);
+        return $view;
+    }
+
     public function undoConfirmAction()
     {
         $import = $this->api()
