@@ -1,8 +1,8 @@
-# ZoteroImport
+# Zotero Import
 
-Import items from Zotero to Omeka S
+Import items and files from Zotero user and group libraries into Omeka S.
 
-See the [Omeka S user manual](http://omeka.org/s/docs/user-manual/modules/zoteroimport/) for user documentation.
+See the [Omeka S user manual](https://omeka.org/s/docs/user-manual/modules/zoteroimport/) for user documentation, and the [developer documentation](https://omeka.org/s/docs/developer/module_docs/ZoteroImport/) for the module's REST API endpoints.
 
 # Copyright
 

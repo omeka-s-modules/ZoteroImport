@@ -4,72 +4,119 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 # 
 # Translators:
-# Rivo Zängov <eraser@eraser.ee>, 2021
+# Rivo Zängov <eraser@eraser.ee>, 2018
 # 
 #, fuzzy
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2022-12-12 16:31-0500\n"
+"POT-Creation-Date: 2026-12-03 16:37-0500\n"
 "PO-Revision-Date: 2017-09-14 20:17+0000\n"
-"Last-Translator: Rivo Zängov <eraser@eraser.ee>, 2021\n"
-"Language-Team: Estonian (https://www.transifex.com/omeka/teams/14184/et/)\n"
+"Last-Translator: Rivo Zängov <eraser@eraser.ee>, 2018\n"
+"Language-Team: Estonian (https://app.transifex.com/omeka/teams/14184/et/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Language: et\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: src/Controller/IndexController.php:78
+#: src/Controller/IndexController.php:76
 msgid "Import another?"
 msgstr "Importida veel midagi?"
 
-#: view/zotero-import/index/browse.phtml:1
-msgid "Past Zotero Imports"
-msgstr "Varasemad Zotero importimised"
+#: view/zotero-import/index/browse.phtml:8
+msgid "Past Imports"
+msgstr "Varasemad importimised"
 
 #: view/zotero-import/index/browse.phtml:8
+msgid "Zotero Import"
+msgstr "Zotero importimine"
+
+#: view/zotero-import/index/browse.phtml:12
 msgid "There are no Zotero imports."
 msgstr "Ühtegi Zotero importimist pole."
 
-#: view/zotero-import/index/browse.phtml:16
-#: view/zotero-import/index/undo-confirm.phtml:5
-msgid "Zotero Library"
-msgstr "Zotero kogu"
+#: view/zotero-import/index/browse.phtml:21
+msgid "Zotero library"
+msgstr ""
 
-#: view/zotero-import/index/browse.phtml:17
-#: view/zotero-import/index/undo-confirm.phtml:7
-msgid "Items Added Before"
-msgstr "Varasemalt lisatud ühikud"
+#: view/zotero-import/index/browse.phtml:23
+msgid "Result"
+msgstr ""
 
-#: view/zotero-import/index/browse.phtml:18
-#: view/zotero-import/index/undo-confirm.phtml:9
-msgid "Job Status"
-msgstr "Töö staatus"
+#: view/zotero-import/index/browse.phtml:47
+#, php-format
+msgid "Collection %s"
+msgstr ""
 
-#: view/zotero-import/index/browse.phtml:19
-msgid "Item Count"
-msgstr "Ühikute arv"
-
-#: view/zotero-import/index/browse.phtml:40
-#: view/zotero-import/index/browse.phtml:41
+#: view/zotero-import/index/browse.phtml:57
+#: view/zotero-import/index/browse.phtml:58
 msgid "Undo import"
 msgstr "Tühista importimine"
 
-#: view/zotero-import/index/browse.phtml:54
+#: view/zotero-import/index/browse.phtml:73
 #, php-format
-msgid "Import %s"
-msgstr "Impordi %s"
+msgid "Items: %s"
+msgstr ""
 
-#: view/zotero-import/index/browse.phtml:57
+#: view/zotero-import/index/browse.phtml:77
 #, php-format
-msgid "Undo Import %s"
-msgstr "Tühista importimine %s"
+msgid "Files: %s"
+msgstr ""
 
 #: view/zotero-import/index/import.phtml:2
 msgid "Import from Zotero"
 msgstr "Impordi Zoterost"
+
+#: view/zotero-import/index/show-details.phtml:24
+msgid "Imported into"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:30
+msgid "Library type"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:34
+msgid "Library ID"
+msgstr "Kogu ID"
+
+#: view/zotero-import/index/show-details.phtml:40
+msgid "Collection key"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:46
+msgid "Import files"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:52
+msgid "Added after"
+msgstr "Lisatud pärast"
+
+#: view/zotero-import/index/show-details.phtml:54
+#, php-format
+msgid "%s UTC"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:70
+msgid "Files"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:89
+msgid "Undone"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:101
+msgid "Import job"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:104
+msgid "View log"
+msgstr ""
+
+#: view/zotero-import/index/show-details.phtml:110
+msgid "Undo job"
+msgstr ""
 
 #: view/zotero-import/index/undo-confirm.phtml:2
 msgid "Undo Import"
@@ -83,13 +130,67 @@ msgstr ""
 "Oled sa kindel, et soovid seda importimist tühistada? See kustutab kõik "
 "imporditud ühikud."
 
-#: config/module.config.php:32
-msgid "Zotero Import"
-msgstr "Zotero importimine"
+#: view/zotero-import/index/undo-confirm.phtml:5
+msgid "Zotero Library"
+msgstr "Zotero kogu"
 
-#: config/module.config.php:43
-msgid "Past Imports"
-msgstr "Varasemad importimised"
+#: src/Api/Representation/ZoteroImportRepresentation.php:13
+msgid "Importing…"
+msgstr ""
+
+#: src/Api/Representation/ZoteroImportRepresentation.php:14
+msgid "Stopping…"
+msgstr ""
+
+#: src/Api/Representation/ZoteroImportRepresentation.php:15
+msgid "Imported"
+msgstr ""
+
+#: src/Api/Representation/ZoteroImportRepresentation.php:17
+msgid "Failed"
+msgstr ""
+
+#: src/Api/Representation/ZoteroImportRepresentation.php:18
+msgid "Undoing…"
+msgstr ""
+
+#: src/Api/Representation/ZoteroImportRepresentation.php:19
+msgid "Stopping undo…"
+msgstr ""
+
+#: src/Api/Representation/ZoteroImportRepresentation.php:21
+msgid "Undo stopped"
+msgstr ""
+
+#: src/Api/Representation/ZoteroImportRepresentation.php:22
+msgid "Undo failed"
+msgstr ""
+
+#: src/Controller/IndexController.php:72
+#, php-format
+msgid "Importing from Zotero. %s"
+msgstr "Zoterost importimine. %s"
+
+#: src/Controller/IndexController.php:147
+msgid "Undoing Zotero import"
+msgstr "Zotero importimise tühistamine"
+
+#: src/Controller/IndexController.php:172
+msgid "Cannot import the Zotero library using the provided API key"
+msgstr "Zotero kogu ei õnnestunud sisestatud API võtmetega importida"
+
+#: src/Controller/IndexController.php:179
+#, php-format
+msgid "Cannot import the Zotero library: %s"
+msgstr ""
+
+#: src/Controller/IndexController.php:189
+msgid "Cannot import: Zotero returned no items for this library or collection"
+msgstr ""
+
+#: src/Controller/IndexController.php:195
+msgid "Cannot import: Zotero did not send the library version"
+msgstr ""
 
 #: src/Form/ImportForm.php:17
 msgid "Import into"
@@ -106,10 +207,6 @@ msgstr "Kogu liik"
 #: src/Form/ImportForm.php:34
 msgid "Required. Is this a user or group library?"
 msgstr "Nõutud. Kas see on kasutaja või grupi kogu?"
-
-#: src/Form/ImportForm.php:49
-msgid "Library ID"
-msgstr "Kogu ID"
 
 #: src/Form/ImportForm.php:50
 msgid ""
@@ -146,10 +243,6 @@ msgstr "Failide importimine"
 msgid "The API key is required to import files."
 msgstr "API võti on failide importimiseks vajalik."
 
-#: src/Form/ImportForm.php:99
-msgid "Added after"
-msgstr "Lisatud pärast"
-
 #: src/Form/ImportForm.php:100
 msgid "Only import items that have been added to Zotero after this datetime."
 msgstr ""
@@ -159,21 +252,3 @@ msgstr ""
 #: src/Form/ImportForm.php:178
 msgid "An API key is required to import files."
 msgstr "API võti on failide importimiseks vajalik."
-
-#: src/Controller/IndexController.php:57
-msgid "Cannot import the Zotero library using the provided API key"
-msgstr "Zotero kogu ei õnnestunud sisestatud API võtmetega importida"
-
-#: src/Controller/IndexController.php:74
-#, php-format
-msgid "Importing from Zotero. %s"
-msgstr "Zoterost importimine. %s"
-
-#: src/Controller/IndexController.php:85
-#, php-format
-msgid "Error when requesting Zotero library: %s"
-msgstr "Tõrge Zotero teegi hankimisel: %s"
-
-#: src/Controller/IndexController.php:140
-msgid "Undoing Zotero import"
-msgstr "Zotero importimise tühistamine"
