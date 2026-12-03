@@ -33,16 +33,9 @@ $this->headLink()->appendStylesheet($this->assetUrl('css/zoteroimport.css', 'Zot
     $status = $import->status();
     $collectionKey = $import->collectionKey();
     $owner = $job ? $job->owner() : null;
-    if ('undone' === $status && $undoJob->ended()) {
-        $statusText = sprintf(
-            $translate('Undone %s'),
-            $this->i18n()->dateFormat($undoJob->ended(), 'medium', 'short')
-        );
-    } else {
-        $statusText = $translate($import->statusLabel());
-    }
-    // Link to the job page, where a running job can be stopped and a failed
-    // undo's own log can be read.
+    $statusText = $translate($import->statusLabel());
+    // Link to the job's page, where a running job can be stopped and its log
+    // read.
     $statusJob = $undoJob ?: $job;
     ?>
     <tr>
@@ -86,16 +79,7 @@ $this->headLink()->appendStylesheet($this->assetUrl('css/zoteroimport.css', 'Zot
             </div>
             <?php endif; ?>
         </td>
-        <td>
-            <div class="lines">
-                <div><?php echo $statusJob ? $statusJob->link($statusText) : $escape($statusText); ?></div>
-                <?php if ($job && $job->log()): ?>
-                <div><?php echo $job->link($translate('View log'), 'log', [
-                    'title' => $translate('Errors, skipped files, and a summary of what was imported'),
-                ]); ?></div>
-                <?php endif; ?>
-            </div>
-        </td>
+        <td><?php echo $statusJob ? $statusJob->link($statusText) : $escape($statusText); ?></td>
         <td><?php echo $owner ? $owner->link($owner->name()) : ''; ?></td>
     </tr>
 <?php endforeach; ?>

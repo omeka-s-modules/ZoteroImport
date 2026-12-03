@@ -84,6 +84,12 @@ $owner = $job ? $job->owner() : null;
 </div>
 <?php endif; ?>
 <?php endif; ?>
+<?php if ('undone' === $import->status() && $undoJob->ended()): ?>
+<div class="meta-group">
+    <h4><?php echo $translate('Undone'); ?></h4>
+    <div class="value"><?php echo $escape($dateFormat($undoJob->ended())); ?></div>
+</div>
+<?php endif; ?>
 <?php if ($owner): ?>
 <div class="meta-group">
     <h4><?php echo $translate('Owner'); ?></h4>
